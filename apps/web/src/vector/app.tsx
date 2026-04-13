@@ -27,7 +27,7 @@ import MatrixChat from "../components/structures/MatrixChat";
 import { type ValidatedServerConfig } from "../utils/ValidatedServerConfig";
 import { ModuleRunner } from "../modules/ModuleRunner";
 import { getInitialScreenAfterLogin, getScreenFromLocation, init as initRouting, onNewScreen } from "./routing";
-import { type URLParams } from "./url_utils.ts";
+import { parseQsFromFragment, type URLParams } from "./url_utils.ts";
 import { UserFriendlyError } from "../languageHandler";
 import { ModuleApi } from "../modules/Api";
 import { RoomView } from "../components/structures/RoomView";
@@ -40,20 +40,22 @@ logger.log(`Application is running in ${process.env.NODE_ENV} mode`);
 
 window.matrixLogger = logger;
 
-function onTokenLoginCompleted(): void {
-    // if we did a token login, we're now left with the token, hs and is
-    // url as query params in the url;
-    // if we did an oidc authorization code flow login, we're left with the auth code and state
-    // as query params in the url;
-    // a little nasty but let's redirect to clear them.
+function onTokenLoginCompleted(urlParams: URLParams): void {
     const url = new URL(window.location.href);
+    const parsed = parseQsFromFragment(url);
 
+    // if we did a token/oidc login, we're now left with the token/code/state as query param in the url; clear them out
+    for (const param in { ...urlParams.legacy_sso, ...urlParams.oidc }) {
+        url.searchParams.delete(param);
+    }
+
+    // Added by OIDC auth to avoid being hijacked by Element X on macOS
     url.searchParams.delete("no_universal_links");
-    url.searchParams.delete("loginToken");
-    url.searchParams.delete("state");
-    url.searchParams.delete("code");
 
-    logger.log(`Redirecting to ${url.href} to drop delegated authentication params from queryparams`);
+    // if we did an oidc authorization code flow login, we're left with the auth code and state in the fragment in the url; clear that too
+    url.hash = `#${parsed.location}`;
+
+    logger.log(`Redirecting to ${url.href} to drop delegated authentication params from url`);
     window.history.replaceState(null, "", url.href);
 }
 

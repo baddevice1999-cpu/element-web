@@ -51,10 +51,10 @@ const urlParameterConfig = {
         keys: ["loginToken"],
         location: "query",
     },
-    // Query or fragment params for OIDC login, added by the Identity Provider
+    // Oauth fragment params for OIDC login, added by the Identity Provider
     oidc: {
         keys: ["code", "state"],
-        location: "query",
+        location: "oauth-fragment",
     },
     // Fragment params relating to 3pid (email) invites, added in url within the invite email itself
     threepid: {
@@ -75,7 +75,11 @@ const urlParameterConfig = {
     string,
     {
         keys: string[];
-        location: "query" | "fragment" | "either";
+        // Query params live in the query string, in the middle of the URL, after a `?`, in a `key=value` format, delimited by `&`.
+        // Fragment params live in the fragment string, at the end of the URL, after a `?`, in a `key=value` format, delimited by `&`.
+        // OAuth fragment params live in the fragment string, at the end of the URL,
+        //     but do not start with a `?`, otherwise identical to `fragment` params.
+        location: "query" | "fragment" | "oauth-fragment";
     }
 >;
 
@@ -99,33 +103,43 @@ export function parseAppUrl(url: Location | URL): {
 } {
     const queryParams = new URLSearchParams(url.search);
     const parsedFragment = parseQsFromFragment(url);
+    const oauthParams = parsedFragment.location.includes("=") ? new URLSearchParams(parsedFragment.location) : null;
 
-    const params: Partial<URLParams> = {};
+    const urlParams: Partial<URLParams> = {};
 
     for (const group in urlParameterConfig) {
         const groupKey = group as keyof URLParams;
-        const value = urlParameterConfig[groupKey];
+        const groupConfig = urlParameterConfig[groupKey];
+
+        let params: URLSearchParams;
+        switch (groupConfig.location) {
+            case "oauth-fragment":
+                if (!oauthParams) continue; // no params
+                params = oauthParams;
+                break;
+            case "fragment":
+                if (!parsedFragment.params) continue; // no params
+                params = parsedFragment.params;
+                break;
+            case "query":
+                params = queryParams;
+                break;
+        }
 
         const target: Record<string, string> = {};
+        for (const k of groupConfig.keys) {
+            const key = k as (typeof groupConfig)["keys"][number];
 
-        for (const k of value.keys) {
-            const key = k as (typeof value)["keys"][number];
-
-            const queryVal = queryParams.get(key);
-            const fragVal = parsedFragment.params?.get(key) ?? null;
-
-            if (value.location !== "fragment" && queryVal !== null) {
-                target[key] = queryVal!;
-            }
-            if (value.location !== "query" && fragVal !== null) {
-                target[key] = fragVal;
+            const value = params.get(key);
+            if (value !== null) {
+                target[key] = value;
             }
         }
 
         if (Object.keys(target).length > 0) {
-            params[groupKey] = target;
+            urlParams[groupKey] = target;
         }
     }
 
-    return { params: params as URLParams, location: parsedFragment.location };
+    return { params: urlParams as URLParams, location: parsedFragment.location };
 }

@@ -47,6 +47,7 @@ export const startOidcLogin = async (
         nonce,
         prompt,
         urlState: PlatformPeg.get()?.getOidcClientState(),
+        responseMode: "fragment",
     });
 
     window.location.href = authorizationUrl;
